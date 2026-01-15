@@ -1,0 +1,61 @@
+# Delphi 编译输出
+*.exe
+*.dll
+*.bpl
+*.dcp
+*.dcu
+*.obj
+*.o
+*.map
+*.rsm
+*.tds
+*.drc
+*.res
+!ESPFlashTool/*.res
+
+# Delphi 项目临时文件
+*.~*
+*.local
+*.identcache
+*.projdata
+*.tvsconfig
+*.dsk
+__history/
+__recovery/
+
+# Delphi 调试文件
+*.jdbg
+*.pdb
+
+# 编译输出目录
+Win32/
+Win64/
+OSX32/
+OSX64/
+Android/
+iOSDevice/
+iOSSimulator/
+Linux64/
+
+# IDE 配置
+*.dproj.local
+*.groupproj.local
+
+# esptool 工具（运行时下载）
+esptool/
+
+# 配置文件（用户特定）
+*.ini
+
+# VS Code / Kiro
+.vscode/
+.kiro/
+
+# 其他
+Thumbs.db
+.DS_Store
+
+# 格式化临时文件
+*.fmt.txt
+jcfsettings.cfg
+*.delphilsp.json
