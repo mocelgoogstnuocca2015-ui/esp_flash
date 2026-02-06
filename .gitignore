@@ -59,3 +59,12 @@ Thumbs.db
 *.fmt.txt
 jcfsettings.cfg
 *.delphilsp.json
+
+# 临时文件
+*.tmp
+
+# 测试文件
+test_output.pas
+
+# 固件二进制文件（体积大，不入库）
+*.bin
