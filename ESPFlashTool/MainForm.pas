@@ -7,15 +7,18 @@ Uses
 Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes,
 Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls,
 Vcl.ExtCtrls, Vcl.Buttons, Vcl.Menus, System.IniFiles, System.IOUtils,
-ESPFlasher, SerialPortUtils, EsptoolDownloader;
+ESPFlasher, SerialPortUtils, EsptoolDownloader, SerialDebugFrame;
 
 Type 
   TLanguage = (langEnglish, langChinese);
 
   TfrmMain = Class(TForm)
     pnlTop: TPanel;
-    pnlMain: TPanel;
     pnlBottom: TPanel;
+    pgcMain: TPageControl;
+    tsFlash: TTabSheet;
+    tsSerialDebug: TTabSheet;
+    pnlMain: TPanel;
     gbDevice: TGroupBox;
     lblChip: TLabel;
     lblPort: TLabel;
@@ -94,6 +97,7 @@ Type
       FLanguage: TLanguage;
       FLastLogIsProgress: Boolean;
       FLastLogIsConnecting: Boolean;
+      FSerialDebugFrame: TframeSerialDebug;
       Procedure LoadConfig;
       Procedure SaveConfig;
       Procedure RefreshPorts;
@@ -134,6 +138,11 @@ Var
 Begin
   FAppPath := ExtractFilePath(Application.ExeName);
   FConfigFile := ChangeFileExt(Application.ExeName, '.ini');
+
+  // 创建串口调试器Frame
+  FSerialDebugFrame := TframeSerialDebug.Create(Self);
+  FSerialDebugFrame.Parent := tsSerialDebug;
+  FSerialDebugFrame.Align := alClient;
 
   // 初始化芯片类型
   cboChip.Items.Clear;
@@ -443,6 +452,10 @@ Begin
   mnuHelp.Caption := '帮助';
   mnuAbout.Caption := '关于';
 
+  // 页面标签
+  tsFlash.Caption := '固件烧录';
+  tsSerialDebug.Caption := '串口调试';
+
   // 设备设置
   gbDevice.Caption := ' 设备设置 ';
   lblChip.Caption := '芯片类型:';
@@ -489,6 +502,10 @@ Begin
 
   mnuLangChinese.Checked := True;
   mnuLangEnglish.Checked := False;
+
+  // 更新串口调试器语言
+  if Assigned(FSerialDebugFrame) Then
+    FSerialDebugFrame.SetLanguage(sdlChinese);
 End;
 
 Procedure TfrmMain.SetEnglishUI;
@@ -501,6 +518,10 @@ Begin
   mnuLanguage.Caption := 'Language';
   mnuHelp.Caption := 'Help';
   mnuAbout.Caption := 'About';
+
+  // Tab captions
+  tsFlash.Caption := 'Flash';
+  tsSerialDebug.Caption := 'Serial Debug';
 
   // Device
   gbDevice.Caption := ' Device Settings ';
@@ -548,6 +569,10 @@ Begin
 
   mnuLangEnglish.Checked := True;
   mnuLangChinese.Checked := False;
+
+  // 更新串口调试器语言
+  if Assigned(FSerialDebugFrame) Then
+    FSerialDebugFrame.SetLanguage(sdlEnglish);
 End;
 
 Procedure TfrmMain.SetLanguage(Lang: TLanguage);
@@ -634,6 +659,10 @@ Begin
               End;
           End;
       End;
+
+    // 加载串口调试器设置
+    if Assigned(FSerialDebugFrame) Then
+      FSerialDebugFrame.LoadSettings(FConfigFile);
   Finally
     Ini.Free;
 End;
@@ -664,6 +693,10 @@ Begin
     Ini.WriteBool('Settings', 'Compress', chkCompress.Checked);
     Ini.WriteString('Settings', 'EsptoolPath', edtEsptool.Text);
     Ini.WriteInteger('Settings', 'Language', Ord(FLanguage));
+
+    // 保存串口调试器设置
+    if Assigned(FSerialDebugFrame) Then
+      FSerialDebugFrame.SaveSettings(FConfigFile);
   Finally
     Ini.Free;
 End;

@@ -41,319 +41,334 @@ object frmMain: TfrmMain
       ParentFont = False
     end
   end
-  object pnlMain: TPanel
+  object pgcMain: TPageControl
     Left = 0
     Top = 60
     Width = 950
     Height = 695
+    ActivePage = tsFlash
     Align = alClient
-    BevelOuter = bvNone
-    Color = clWhite
-    ParentBackground = False
     TabOrder = 1
-    ExplicitHeight = 610
-    object gbDevice: TGroupBox
-      Left = 16
-      Top = 16
-      Width = 450
-      Height = 130
-      Caption = ' Device '
-      TabOrder = 0
-      object lblChip: TLabel
-        Left = 16
-        Top = 28
-        Width = 29
-        Height = 17
-        Caption = 'Chip:'
-      end
-      object lblPort: TLabel
-        Left = 16
-        Top = 60
-        Width = 27
-        Height = 17
-        Caption = 'Port:'
-      end
-      object lblBaud: TLabel
-        Left = 16
-        Top = 92
-        Width = 33
-        Height = 17
-        Caption = 'Baud:'
-      end
-      object btnRefreshPorts: TSpeedButton
-        Left = 380
-        Top = 57
-        Width = 60
-        Height = 25
-        Caption = 'Refresh'
-        OnClick = btnRefreshPortsClick
-      end
-      object cboChip: TComboBox
-        Left = 90
-        Top = 25
-        Width = 180
-        Height = 25
-        Style = csDropDownList
-        TabOrder = 0
-        OnChange = cboChipChange
-      end
-      object cboPort: TComboBox
-        Left = 90
-        Top = 57
-        Width = 280
-        Height = 25
-        Style = csDropDownList
-        TabOrder = 1
-      end
-      object cboBaud: TComboBox
-        Left = 90
-        Top = 89
-        Width = 180
-        Height = 25
-        TabOrder = 2
-      end
-    end
-    object gbFirmware: TGroupBox
-      Left = 480
-      Top = 16
-      Width = 454
-      Height = 130
-      Caption = ' Firmware '
-      TabOrder = 1
-      object lblFirmware: TLabel
-        Left = 16
-        Top = 28
-        Width = 22
-        Height = 17
-        Caption = 'File:'
-      end
-      object lblAddress: TLabel
-        Left = 16
-        Top = 60
-        Width = 51
-        Height = 17
-        Caption = 'Address:'
-      end
-      object btnBrowse: TSpeedButton
-        Left = 400
-        Top = 25
-        Width = 40
-        Height = 25
-        Caption = '...'
-        OnClick = btnBrowseClick
-      end
-      object edtFirmware: TEdit
-        Left = 90
-        Top = 25
-        Width = 300
-        Height = 25
-        TabOrder = 0
-      end
-      object edtAddress: TEdit
-        Left = 90
-        Top = 57
-        Width = 143
-        Height = 25
-        TabOrder = 1
-        Text = '0x0'
-      end
-    end
-    object gbFlashSettings: TGroupBox
-      Left = 16
-      Top = 160
-      Width = 450
-      Height = 157
-      Caption = ' Flash Settings '
-      TabOrder = 2
-      object lblFlashMode: TLabel
-        Left = 16
-        Top = 28
-        Width = 38
-        Height = 17
-        Caption = 'Mode:'
-      end
-      object lblFlashSize: TLabel
-        Left = 16
-        Top = 60
-        Width = 26
-        Height = 17
-        Caption = 'Size:'
-      end
-      object lblFlashFreq: TLabel
-        Left = 16
-        Top = 92
-        Width = 29
-        Height = 17
-        Caption = 'Freq:'
-      end
-      object cboFlashMode: TComboBox
-        Left = 90
-        Top = 25
-        Width = 120
-        Height = 25
-        Style = csDropDownList
-        TabOrder = 0
-      end
-      object cboFlashSize: TComboBox
-        Left = 90
-        Top = 57
-        Width = 120
-        Height = 25
-        Style = csDropDownList
-        TabOrder = 1
-      end
-      object cboFlashFreq: TComboBox
-        Left = 90
-        Top = 89
-        Width = 120
-        Height = 25
-        Style = csDropDownList
-        TabOrder = 2
-      end
-      object chkErase: TCheckBox
-        Left = 250
-        Top = 28
-        Width = 120
-        Height = 17
-        Caption = 'Erase Flash'
-        TabOrder = 3
-        OnClick = chkEraseClick
-      end
-      object chkVerify: TCheckBox
-        Left = 250
-        Top = 52
-        Width = 120
-        Height = 17
-        Caption = 'Verify'
-        Checked = True
-        State = cbChecked
-        TabOrder = 4
-      end
-      object chkCompress: TCheckBox
-        Left = 250
-        Top = 76
-        Width = 120
-        Height = 17
-        Caption = 'Compress'
-        Checked = True
-        State = cbChecked
-        TabOrder = 5
-      end
-    end
-    object gbTools: TGroupBox
-      Left = 480
-      Top = 160
-      Width = 454
-      Height = 157
-      Caption = ' esptool '
-      TabOrder = 3
-      object lblEsptool: TLabel
-        Left = 16
-        Top = 28
-        Width = 28
-        Height = 17
-        Caption = 'Path:'
-      end
-      object lblEsptoolStatus: TLabel
-        Left = 16
-        Top = 60
-        Width = 62
-        Height = 17
-        Caption = 'Checking...'
-        Font.Charset = DEFAULT_CHARSET
-        Font.Color = clGray
-        Font.Height = -12
-        Font.Name = 'Microsoft YaHei UI'
-        Font.Style = []
-        ParentFont = False
-      end
-      object btnBrowseEsptool: TSpeedButton
-        Left = 370
-        Top = 25
-        Width = 30
-        Height = 25
-        Caption = '...'
-        OnClick = btnBrowseEsptoolClick
-      end
-      object edtEsptool: TEdit
-        Left = 90
-        Top = 25
-        Width = 270
-        Height = 25
-        TabOrder = 0
-      end
-      object btnDownloadEsptool: TButton
-        Left = 410
-        Top = 25
-        Width = 30
-        Height = 25
-        Caption = 'U'
-        TabOrder = 1
-        OnClick = btnDownloadEsptoolClick
-      end
-    end
-    object gbLog: TGroupBox
-      Left = 16
-      Top = 317
-      Width = 918
-      Height = 303
-      Caption = ' Log '
-      TabOrder = 4
-      object mmoLog: TRichEdit
-        Left = 9
-        Top = 15
-        Width = 898
-        Height = 284
-        Font.Charset = ANSI_CHARSET
-        Font.Color = clWindowText
-        Font.Height = -12
-        Font.Name = 'Constantia'
-        Font.Style = []
-        ParentFont = False
-        ReadOnly = True
-        ScrollBars = ssVertical
-        TabOrder = 0
-      end
-    end
-    object pnlProgress: TPanel
-      Left = 12
-      Top = 649
-      Width = 922
-      Height = 40
-      BevelOuter = bvNone
-      TabOrder = 5
-      object lblStatus: TLabel
+    object tsFlash: TTabSheet
+      Caption = 'Flash'
+      object pnlMain: TPanel
         Left = 0
         Top = 0
-        Width = 36
-        Height = 17
-        Caption = 'Ready'
-      end
-      object pbProgress: TProgressBar
-        Left = 0
-        Top = 22
-        Width = 918
-        Height = 18
+        Width = 942
+        Height = 663
+        Align = alClient
+        BevelOuter = bvNone
+        Color = clWhite
+        ParentBackground = False
         TabOrder = 0
+        object gbDevice: TGroupBox
+          Left = 16
+          Top = 16
+          Width = 450
+          Height = 130
+          Caption = ' Device '
+          TabOrder = 0
+          object lblChip: TLabel
+            Left = 16
+            Top = 28
+            Width = 29
+            Height = 17
+            Caption = 'Chip:'
+          end
+          object lblPort: TLabel
+            Left = 16
+            Top = 60
+            Width = 27
+            Height = 17
+            Caption = 'Port:'
+          end
+          object lblBaud: TLabel
+            Left = 16
+            Top = 92
+            Width = 33
+            Height = 17
+            Caption = 'Baud:'
+          end
+          object btnRefreshPorts: TSpeedButton
+            Left = 380
+            Top = 57
+            Width = 60
+            Height = 25
+            Caption = 'Refresh'
+            OnClick = btnRefreshPortsClick
+          end
+          object cboChip: TComboBox
+            Left = 90
+            Top = 25
+            Width = 180
+            Height = 25
+            Style = csDropDownList
+            TabOrder = 0
+            OnChange = cboChipChange
+          end
+          object cboPort: TComboBox
+            Left = 90
+            Top = 57
+            Width = 280
+            Height = 25
+            Style = csDropDownList
+            TabOrder = 1
+          end
+          object cboBaud: TComboBox
+            Left = 90
+            Top = 89
+            Width = 180
+            Height = 25
+            TabOrder = 2
+          end
+        end
+        object gbFirmware: TGroupBox
+          Left = 480
+          Top = 16
+          Width = 454
+          Height = 130
+          Caption = ' Firmware '
+          TabOrder = 1
+          object lblFirmware: TLabel
+            Left = 16
+            Top = 28
+            Width = 22
+            Height = 17
+            Caption = 'File:'
+          end
+          object lblAddress: TLabel
+            Left = 16
+            Top = 60
+            Width = 51
+            Height = 17
+            Caption = 'Address:'
+          end
+          object btnBrowse: TSpeedButton
+            Left = 400
+            Top = 25
+            Width = 40
+            Height = 25
+            Caption = '...'
+            OnClick = btnBrowseClick
+          end
+          object edtFirmware: TEdit
+            Left = 90
+            Top = 25
+            Width = 300
+            Height = 25
+            TabOrder = 0
+          end
+          object edtAddress: TEdit
+            Left = 90
+            Top = 57
+            Width = 143
+            Height = 25
+            TabOrder = 1
+            Text = '0x0'
+          end
+        end
+        object gbFlashSettings: TGroupBox
+          Left = 16
+          Top = 160
+          Width = 450
+          Height = 157
+          Caption = ' Flash Settings '
+          TabOrder = 2
+          object lblFlashMode: TLabel
+            Left = 16
+            Top = 28
+            Width = 38
+            Height = 17
+            Caption = 'Mode:'
+          end
+          object lblFlashSize: TLabel
+            Left = 16
+            Top = 60
+            Width = 26
+            Height = 17
+            Caption = 'Size:'
+          end
+          object lblFlashFreq: TLabel
+            Left = 16
+            Top = 92
+            Width = 29
+            Height = 17
+            Caption = 'Freq:'
+          end
+          object cboFlashMode: TComboBox
+            Left = 90
+            Top = 25
+            Width = 120
+            Height = 25
+            Style = csDropDownList
+            TabOrder = 0
+          end
+          object cboFlashSize: TComboBox
+            Left = 90
+            Top = 57
+            Width = 120
+            Height = 25
+            Style = csDropDownList
+            TabOrder = 1
+          end
+          object cboFlashFreq: TComboBox
+            Left = 90
+            Top = 89
+            Width = 120
+            Height = 25
+            Style = csDropDownList
+            TabOrder = 2
+          end
+          object chkErase: TCheckBox
+            Left = 250
+            Top = 28
+            Width = 120
+            Height = 17
+            Caption = 'Erase Flash'
+            TabOrder = 3
+            OnClick = chkEraseClick
+          end
+          object chkVerify: TCheckBox
+            Left = 250
+            Top = 52
+            Width = 120
+            Height = 17
+            Caption = 'Verify'
+            Checked = True
+            State = cbChecked
+            TabOrder = 4
+          end
+          object chkCompress: TCheckBox
+            Left = 250
+            Top = 76
+            Width = 120
+            Height = 17
+            Caption = 'Compress'
+            Checked = True
+            State = cbChecked
+            TabOrder = 5
+          end
+        end
+        object gbTools: TGroupBox
+          Left = 480
+          Top = 160
+          Width = 454
+          Height = 157
+          Caption = ' esptool '
+          TabOrder = 3
+          object lblEsptool: TLabel
+            Left = 16
+            Top = 28
+            Width = 28
+            Height = 17
+            Caption = 'Path:'
+          end
+          object lblEsptoolStatus: TLabel
+            Left = 16
+            Top = 60
+            Width = 62
+            Height = 17
+            Caption = 'Checking...'
+            Font.Charset = DEFAULT_CHARSET
+            Font.Color = clGray
+            Font.Height = -12
+            Font.Name = 'Microsoft YaHei UI'
+            Font.Style = []
+            ParentFont = False
+          end
+          object btnBrowseEsptool: TSpeedButton
+            Left = 370
+            Top = 25
+            Width = 30
+            Height = 25
+            Caption = '...'
+            OnClick = btnBrowseEsptoolClick
+          end
+          object edtEsptool: TEdit
+            Left = 90
+            Top = 25
+            Width = 270
+            Height = 25
+            TabOrder = 0
+          end
+          object btnDownloadEsptool: TButton
+            Left = 410
+            Top = 25
+            Width = 30
+            Height = 25
+            Caption = 'U'
+            TabOrder = 1
+            OnClick = btnDownloadEsptoolClick
+          end
+        end
+        object gbLog: TGroupBox
+          Left = 16
+          Top = 317
+          Width = 918
+          Height = 270
+          Caption = ' Log '
+          TabOrder = 4
+          object mmoLog: TRichEdit
+            Left = 9
+            Top = 15
+            Width = 898
+            Height = 250
+            Font.Charset = GB2312_CHARSET
+            Font.Color = clWindowText
+            Font.Height = -12
+            Font.Name = 'Consolas'
+            Font.Style = []
+            ParentFont = False
+            ReadOnly = True
+            ScrollBars = ssVertical
+            TabOrder = 0
+          end
+        end
+        object pnlProgress: TPanel
+          Left = 12
+          Top = 622
+          Width = 922
+          Height = 40
+          BevelOuter = bvNone
+          TabOrder = 5
+          object lblStatus: TLabel
+            Left = 0
+            Top = 0
+            Width = 36
+            Height = 17
+            Caption = 'Ready'
+          end
+          object pbProgress: TProgressBar
+            Left = 0
+            Top = 22
+            Width = 918
+            Height = 18
+            TabOrder = 0
+          end
+        end
+        object btnClearLog: TButton
+          Left = 758
+          Top = 590
+          Width = 85
+          Height = 28
+          Caption = 'Clear'
+          TabOrder = 6
+          OnClick = btnClearLogClick
+        end
+        object btnSaveLog: TButton
+          Left = 849
+          Top = 590
+          Width = 85
+          Height = 28
+          Caption = 'Save'
+          TabOrder = 7
+          OnClick = btnSaveLogClick
+        end
       end
     end
-    object btnClearLog: TButton
-      Left = 758
-      Top = 622
-      Width = 85
-      Height = 28
-      Caption = 'Clear'
-      TabOrder = 6
-      OnClick = btnClearLogClick
-    end
-    object btnSaveLog: TButton
-      Left = 849
-      Top = 622
-      Width = 85
-      Height = 28
-      Caption = 'Save'
-      TabOrder = 7
-      OnClick = btnSaveLogClick
+    object tsSerialDebug: TTabSheet
+      Caption = 'Serial Debug'
+      ImageIndex = 1
     end
   end
   object pnlBottom: TPanel
@@ -366,8 +381,6 @@ object frmMain: TfrmMain
     Color = 15790320
     ParentBackground = False
     TabOrder = 2
-    ExplicitLeft = 16
-    ExplicitWidth = 934
     object btnFlash: TButton
       Left = 670
       Top = 10
