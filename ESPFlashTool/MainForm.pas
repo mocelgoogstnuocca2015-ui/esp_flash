@@ -5,9 +5,10 @@ Interface
 
 Uses 
 Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes,
+System.UITypes,
 Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls,
 Vcl.ExtCtrls, Vcl.Buttons, Vcl.Menus, System.IniFiles, System.IOUtils,
-ESPFlasher, SerialPortUtils, EsptoolDownloader, SerialDebugFrame;
+ESPFlasher, SerialPortUtils, EsptoolDownloader, SerialDebugFrame, FirmwareAnalyzer;
 
 Type 
   TLanguage = (langEnglish, langChinese);
@@ -32,6 +33,8 @@ Type
     lblAddress: TLabel;
     edtFirmware: TEdit;
     edtAddress: TEdit;
+    chkAutoAddress: TCheckBox;
+    lblFirmwareInfo: TLabel;
     btnBrowse: TSpeedButton;
     gbFlashSettings: TGroupBox;
     lblFlashMode: TLabel;
@@ -85,12 +88,17 @@ Type
     Procedure chkEraseClick(Sender: TObject);
     Procedure tmrRefreshTick(Sender: TObject);
     Procedure cboChipChange(Sender: TObject);
+    Procedure chkAutoAddressClick(Sender: TObject);
+    Procedure edtFirmwareChange(Sender: TObject);
+    Procedure edtFirmwareExit(Sender: TObject);
     Procedure mnuExitClick(Sender: TObject);
     Procedure mnuLangEnglishClick(Sender: TObject);
     Procedure mnuLangChineseClick(Sender: TObject);
     Procedure mnuAboutClick(Sender: TObject);
     Private 
       FFlasher: TESPFlasher;
+      FLoadingConfig: Boolean;
+      FFirmwareInfo: TFirmwareAnalysis;
       FDownloading: Boolean;
       FConfigFile: string;
       FAppPath: string;
@@ -109,16 +117,20 @@ Type
       Procedure OnDownloadProgress(Sender: TObject; AWorkCount, AWorkCountMax: Int64);
       Procedure OnDownloadLogEvent(Sender: TObject; Const Msg: String);
       Procedure OnDownloadCompleteEvent(Sender: TObject; Success: Boolean; Const EsptoolPath, ErrorMsg: String);
-      Procedure OnDownloadLog(Const Msg: String);
-      Procedure OnDownloadComplete(Success: Boolean; Const EsptoolPath: String; Const ErrorMsg: String);
       Procedure AddLog(Const Msg: String; Color: TColor);
       Procedure UpdateLastLog(Const Msg: String; Color: TColor);
       Procedure AppendToLastLog(Const Text: String);
       Procedure UpdateEsptoolStatus;
+      Procedure UpdateEraseModeUI;
+      Procedure RefreshFlashOptionLabels;
       Procedure SetLanguage(Lang: TLanguage);
       Procedure SetChineseUI;
       Procedure SetEnglishUI;
       Function GetSettings: TFlashSettings;
+      Procedure ApplyAutoFirmwareSettings(LogChanges: Boolean);
+      Procedure UpdateFirmwareInfoLabel;
+      Function FirmwareDescription: String;
+      Function ValidateFirmware(Out ErrorMsg: String): Boolean;
     Public 
   End;
 
@@ -129,6 +141,62 @@ Implementation
 
 {$R *.dfm}
 
+
+Procedure TfrmMain.RefreshFlashOptionLabels;
+Var
+  ModeIndex, SizeIndex, FreqIndex: Integer;
+  Mode: TFlashMode;
+  Size: TFlashSize;
+  Freq: TFlashFreq;
+Begin
+  ModeIndex := cboFlashMode.ItemIndex;
+  SizeIndex := cboFlashSize.ItemIndex;
+  FreqIndex := cboFlashFreq.ItemIndex;
+
+  cboFlashMode.Items.BeginUpdate;
+  Try
+    cboFlashMode.Items.Clear;
+    For Mode := Low(TFlashMode) To High(TFlashMode) Do
+      If (FLanguage = langChinese) And (Mode = fmKeep) Then
+        cboFlashMode.Items.Add('保留固件设置')
+      Else
+        cboFlashMode.Items.Add(FlashModeNames[Mode]);
+  Finally
+    cboFlashMode.Items.EndUpdate;
+  End;
+
+  cboFlashSize.Items.BeginUpdate;
+  Try
+    cboFlashSize.Items.Clear;
+    For Size := Low(TFlashSize) To High(TFlashSize) Do
+      If (FLanguage = langChinese) And (Size = fsKeep) Then
+        cboFlashSize.Items.Add('保留固件设置')
+      Else
+        cboFlashSize.Items.Add(FlashSizeNames[Size]);
+  Finally
+    cboFlashSize.Items.EndUpdate;
+  End;
+
+  cboFlashFreq.Items.BeginUpdate;
+  Try
+    cboFlashFreq.Items.Clear;
+    For Freq := Low(TFlashFreq) To High(TFlashFreq) Do
+      If (FLanguage = langChinese) And (Freq = ffKeep) Then
+        cboFlashFreq.Items.Add('保留固件设置')
+      Else
+        cboFlashFreq.Items.Add(FlashFreqNames[Freq]);
+  Finally
+    cboFlashFreq.Items.EndUpdate;
+  End;
+
+  If (ModeIndex >= 0) And (ModeIndex < cboFlashMode.Items.Count) Then
+    cboFlashMode.ItemIndex := ModeIndex;
+  If (SizeIndex >= 0) And (SizeIndex < cboFlashSize.Items.Count) Then
+    cboFlashSize.ItemIndex := SizeIndex;
+  If (FreqIndex >= 0) And (FreqIndex < cboFlashFreq.Items.Count) Then
+    cboFlashFreq.ItemIndex := FreqIndex;
+End;
+
 Procedure TfrmMain.FormCreate(Sender: TObject);
 Var 
   i: TESPChipType;
@@ -137,6 +205,7 @@ Var
   l: TFlashFreq;
 Begin
   FAppPath := ExtractFilePath(Application.ExeName);
+  FLoadingConfig := True;
   FConfigFile := ChangeFileExt(Application.ExeName, '.ini');
 
   // 创建串口调试器Frame
@@ -154,19 +223,19 @@ Begin
   cboFlashMode.Items.Clear;
   For j := Low(TFlashMode) To High(TFlashMode) Do
     cboFlashMode.Items.Add(FlashModeNames[j]);
-  cboFlashMode.ItemIndex := Ord(fmDIO);
+  cboFlashMode.ItemIndex := Ord(fmKeep);
 
   // 初始化Flash大小
   cboFlashSize.Items.Clear;
   For k := Low(TFlashSize) To High(TFlashSize) Do
     cboFlashSize.Items.Add(FlashSizeNames[k]);
-  cboFlashSize.ItemIndex := Ord(fsDetect);
+  cboFlashSize.ItemIndex := Ord(fsKeep);
 
   // 初始化Flash频率
   cboFlashFreq.Items.Clear;
   For l := Low(TFlashFreq) To High(TFlashFreq) Do
     cboFlashFreq.Items.Add(FlashFreqNames[l]);
-  cboFlashFreq.ItemIndex := Ord(ff40M);
+  cboFlashFreq.ItemIndex := Ord(ffKeep);
 
   // 初始化波特率
   cboBaud.Items.Clear;
@@ -194,9 +263,12 @@ Begin
 
   // 加载配置（会覆盖默认语言设置）
   LoadConfig;
+  FLoadingConfig := False;
+  ApplyAutoFirmwareSettings(False);
 
   // 初始化UI状态
   UpdateUI(False);
+  UpdateEraseModeUI;
 
   // 根据语言设置界面
   If FLanguage = langChinese Then
@@ -312,7 +384,7 @@ Begin
       TThread.Queue(Nil,
                     Procedure
                     Begin
-                    If Ver <> '' Then
+                    If Assigned(frmMain) And (frmMain.edtEsptool.Text = Path) And (Ver <> '') Then
                     frmMain.lblEsptoolStatus.Caption := 'OK v' + Ver;
                     End);
     End
@@ -365,7 +437,10 @@ Begin
     pbProgress.Position := Round(AWorkCount * 100 / AWorkCountMax)
   Else
     pbProgress.Position := 0;
-  lblStatus.Caption := Format('Downloading... %s / %s', [FormatFloat('#,##0', AWorkCount), FormatFloat('#,##0', AWorkCountMax)]);
+  If FLanguage = langChinese Then
+    lblStatus.Caption := Format('下载中... %s / %s', [FormatFloat('#,##0', AWorkCount), FormatFloat('#,##0', AWorkCountMax)])
+  Else
+    lblStatus.Caption := Format('Downloading... %s / %s', [FormatFloat('#,##0', AWorkCount), FormatFloat('#,##0', AWorkCountMax)]);
 End;
 
 Procedure TfrmMain.OnDownloadLogEvent(Sender: TObject; Const Msg: String);
@@ -431,16 +506,6 @@ End
 );
 End;
 
-Procedure TfrmMain.OnDownloadLog(Const Msg: String);
-Begin
-  AddLog(Msg, clBlue);
-End;
-
-Procedure TfrmMain.OnDownloadComplete(Success: Boolean; Const EsptoolPath: String; Const ErrorMsg: String);
-Begin
-  // Legacy - not used
-End;
-
 Procedure TfrmMain.SetChineseUI;
 Begin
   Caption := 'ESP Flash Tool - 乐鑫芯片刷机工具';
@@ -467,6 +532,7 @@ Begin
   gbFirmware.Caption := ' 固件设置 ';
   lblFirmware.Caption := '固件文件:';
   lblAddress.Caption := '烧录地址:';
+  chkAutoAddress.Caption := '自动地址';
 
   // Flash设置
   gbFlashSettings.Caption := ' Flash设置 ';
@@ -502,6 +568,8 @@ Begin
 
   mnuLangChinese.Checked := True;
   mnuLangEnglish.Checked := False;
+  RefreshFlashOptionLabels;
+  UpdateFirmwareInfoLabel;
 
   // 更新串口调试器语言
   if Assigned(FSerialDebugFrame) Then
@@ -534,6 +602,7 @@ Begin
   gbFirmware.Caption := ' Firmware ';
   lblFirmware.Caption := 'File:';
   lblAddress.Caption := 'Address:';
+  chkAutoAddress.Caption := 'Auto address';
 
   // Flash Settings
   gbFlashSettings.Caption := ' Flash Settings ';
@@ -569,6 +638,8 @@ Begin
 
   mnuLangEnglish.Checked := True;
   mnuLangChinese.Checked := False;
+  RefreshFlashOptionLabels;
+  UpdateFirmwareInfoLabel;
 
   // 更新串口调试器语言
   if Assigned(FSerialDebugFrame) Then
@@ -625,13 +696,29 @@ Begin
   Ini := TIniFile.Create(FConfigFile);
   Try
     cboChip.ItemIndex := Ini.ReadInteger('Settings', 'ChipType', Ord(ctAuto));
+    If (cboChip.ItemIndex < Ord(Low(TESPChipType))) Or (cboChip.ItemIndex > Ord(High(TESPChipType))) Then
+      cboChip.ItemIndex := Ord(ctAuto);
     cboBaud.Text := Ini.ReadString('Settings', 'BaudRate', '460800');
     edtFirmware.Text := Ini.ReadString('Settings', 'Firmware', '');
     edtAddress.Text := Ini.ReadString('Settings', 'Address', '0x0');
-    cboFlashMode.ItemIndex := Ini.ReadInteger('Settings', 'FlashMode', Ord(fmDIO));
-    cboFlashSize.ItemIndex := Ini.ReadInteger('Settings', 'FlashSize', Ord(fsDetect));
-    cboFlashFreq.ItemIndex := Ini.ReadInteger('Settings', 'FlashFreq', Ord(ff40M));
+    // Legacy configurations do not record whether the address was edited.
+    chkAutoAddress.Checked := Ini.ReadBool('Settings', 'AutoAddress', False);
+    cboFlashMode.ItemIndex := Ini.ReadInteger('Settings', 'FlashMode', Ord(fmKeep));
+    If (cboFlashMode.ItemIndex < Ord(Low(TFlashMode))) Or (cboFlashMode.ItemIndex > Ord(High(TFlashMode))) Then
+      cboFlashMode.ItemIndex := Ord(fmKeep);
+    cboFlashSize.ItemIndex := Ini.ReadInteger('Settings', 'FlashSize', Ord(fsKeep));
+    If (cboFlashSize.ItemIndex < Ord(Low(TFlashSize))) Or (cboFlashSize.ItemIndex > Ord(High(TFlashSize))) Then
+      cboFlashSize.ItemIndex := Ord(fsKeep);
+    cboFlashFreq.ItemIndex := Ini.ReadInteger('Settings', 'FlashFreq', Ord(ffKeep));
+    If (cboFlashFreq.ItemIndex < Ord(Low(TFlashFreq))) Or (cboFlashFreq.ItemIndex > Ord(High(TFlashFreq))) Then
+      cboFlashFreq.ItemIndex := Ord(ffKeep);
     chkVerify.Checked := Ini.ReadBool('Settings', 'Verify', True);
+    If Ini.ReadInteger('Settings', 'FirmwarePolicyVersion', 0) < 1 Then
+      Begin
+        cboFlashMode.ItemIndex := Ord(fmKeep);
+        cboFlashSize.ItemIndex := Ord(fsKeep);
+        cboFlashFreq.ItemIndex := Ord(ffKeep);
+      End;
     chkCompress.Checked := Ini.ReadBool('Settings', 'Compress', True);
     edtEsptool.Text := Ini.ReadString('Settings', 'EsptoolPath', '');
 
@@ -686,6 +773,8 @@ Begin
     Ini.WriteString('Settings', 'BaudRate', cboBaud.Text);
     Ini.WriteString('Settings', 'Firmware', edtFirmware.Text);
     Ini.WriteString('Settings', 'Address', edtAddress.Text);
+    Ini.WriteBool('Settings', 'AutoAddress', chkAutoAddress.Checked);
+    Ini.WriteInteger('Settings', 'FirmwarePolicyVersion', 1);
     Ini.WriteInteger('Settings', 'FlashMode', cboFlashMode.ItemIndex);
     Ini.WriteInteger('Settings', 'FlashSize', cboFlashSize.ItemIndex);
     Ini.WriteInteger('Settings', 'FlashFreq', cboFlashFreq.ItemIndex);
@@ -750,6 +839,7 @@ Begin
     Begin
       edtFirmware.Text := dlgOpenFirmware.FileName;
       AddLog('Firmware selected: ' + dlgOpenFirmware.FileName, clBlue);
+      ApplyAutoFirmwareSettings(True);
     End;
 End;
 
@@ -765,32 +855,12 @@ End;
 
 Procedure TfrmMain.cboChipChange(Sender: TObject);
 Begin
-  // 根据芯片类型设置默认参数
-  Case TESPChipType(cboChip.ItemIndex) Of 
-    ctESP8266:
-               Begin
-                 cboFlashMode.ItemIndex := Ord(fmQIO);
-                 cboFlashFreq.ItemIndex := Ord(ff40M);
-               End;
-    ctESP32, ctESP32S2, ctESP32S3:
-                                   Begin
-                                     cboFlashMode.ItemIndex := Ord(fmDIO);
-                                     cboFlashFreq.ItemIndex := Ord(ff40M);
-                                   End;
-    ctESP32C2, ctESP32C3, ctESP32C5, ctESP32C6, ctESP32H2:
-                                                           Begin
-                                                             cboFlashMode.ItemIndex := Ord(fmDIO);
-                                                             cboFlashFreq.ItemIndex := Ord(ff80M);
-                                                           End;
-  End;
+  ApplyAutoFirmwareSettings(False);
 End;
 
 Procedure TfrmMain.chkEraseClick(Sender: TObject);
 Begin
-  gbFirmware.Enabled := Not chkErase.Checked;
-  edtFirmware.Enabled := Not chkErase.Checked;
-  edtAddress.Enabled := Not chkErase.Checked;
-  btnBrowse.Enabled := Not chkErase.Checked;
+  UpdateEraseModeUI;
 End;
 
 Procedure TfrmMain.tmrRefreshTick(Sender: TObject);
@@ -817,11 +887,177 @@ Begin
     End;
 End;
 
+Function TfrmMain.FirmwareDescription: String;
+Var
+  KindText: String;
+Begin
+  If FLanguage = langChinese Then
+    Case FFirmwareInfo.Kind Of
+      fkESP8266: KindText := '启动镜像';
+      fkESP32Image: KindText := '镜像，用途待确认';
+      fkApplication: KindText := '应用固件';
+      fkBootloader: KindText := 'Bootloader（含文件名提示）';
+      fkPartitionTable: KindText := '分区表';
+      fkMerged: KindText := '合并固件';
+    Else
+      KindText := '未识别的固件或数据';
+    End
+  Else
+    Case FFirmwareInfo.Kind Of
+      fkESP8266: KindText := 'Boot image';
+      fkESP32Image: KindText := 'Image, role unknown';
+      fkApplication: KindText := 'Application';
+      fkBootloader: KindText := 'Bootloader (name hint)';
+      fkPartitionTable: KindText := 'Partition table';
+      fkMerged: KindText := 'Merged image';
+    Else
+      KindText := 'Unknown firmware or data';
+    End;
+  Result := KindText;
+  If FFirmwareInfo.Chip <> ctAuto Then
+    Result := ChipTypeNames[FFirmwareInfo.Chip] + ' | ' + Result;
+  If FFirmwareInfo.SuggestedAddress <> '' Then
+    Begin
+      Result := Result + ' | ' + FFirmwareInfo.SuggestedAddress;
+      If FFirmwareInfo.AddressIsDefault Then
+        If FLanguage = langChinese Then
+          Result := Result + '（常规布局）'
+        Else
+          Result := Result + ' (standard layout)';
+    End;
+End;
+
+Procedure TfrmMain.UpdateFirmwareInfoLabel;
+Begin
+  lblFirmwareInfo.Font.Color := clWindowText;
+  If Trim(edtFirmware.Text) = '' Then
+    Begin
+      If FLanguage = langChinese Then
+        lblFirmwareInfo.Caption := '未选择固件'
+      Else
+        lblFirmwareInfo.Caption := 'No firmware selected';
+    End
+  Else If FFirmwareInfo.ErrorText <> '' Then
+    Begin
+      If FLanguage = langChinese Then
+        lblFirmwareInfo.Caption := '无法读取固件: ' + FFirmwareInfo.ErrorText
+      Else
+        lblFirmwareInfo.Caption := 'Cannot read firmware: ' + FFirmwareInfo.ErrorText;
+      lblFirmwareInfo.Font.Color := clRed;
+    End
+  Else
+    Begin
+      lblFirmwareInfo.Caption := FirmwareDescription;
+      If FFirmwareInfo.SuggestedAddress = '' Then
+        lblFirmwareInfo.Font.Color := clOlive;
+    End;
+  lblFirmwareInfo.Hint := lblFirmwareInfo.Caption;
+End;
+
+Procedure TfrmMain.ApplyAutoFirmwareSettings(LogChanges: Boolean);
+Begin
+  If FLoadingConfig Then
+    Exit;
+  FFirmwareInfo := AnalyzeFirmware(Trim(edtFirmware.Text));
+  If chkAutoAddress.Checked Then
+    edtAddress.Text := FFirmwareInfo.SuggestedAddress;
+  edtAddress.ReadOnly := chkAutoAddress.Checked;
+  edtAddress.TabStop := Not chkAutoAddress.Checked;
+  UpdateFirmwareInfoLabel;
+  If LogChanges Then
+    Begin
+      AddLog(lblFirmwareInfo.Caption, lblFirmwareInfo.Font.Color);
+      If FFirmwareInfo.Kind = fkApplication Then
+        If FLanguage = langChinese Then
+          AddLog('应用固件不包含 Bootloader 和分区表。自定义分区或 OTA 槽位请使用发布方指定的手动地址。', clOlive)
+        Else
+          AddLog('Application only: bootloader and partition table must already exist. Custom partitions and OTA slots require the published address.', clOlive);
+      If FFirmwareInfo.Kind = fkPartitionTable Then
+        If FLanguage = langChinese Then
+          AddLog('0x8000 是常用分区表地址，自定义布局请使用发布方指定的手动地址。', clOlive)
+        Else
+          AddLog('0x8000 is the standard partition-table offset. Custom layouts require the published address.', clOlive);
+      If (FFirmwareInfo.FlashMode <> fmKeep) And
+        (cboFlashMode.ItemIndex <> Ord(fmKeep)) And
+        (cboFlashMode.ItemIndex <> Ord(FFirmwareInfo.FlashMode)) Then
+        If FLanguage = langChinese Then
+          AddLog('当前 Flash 模式与固件头不同，将按手动选择写入。固件头: ' +
+            FlashModeNames[FFirmwareInfo.FlashMode], clOlive)
+        Else
+          AddLog('Manual flash mode differs from the image header: ' +
+            FlashModeNames[FFirmwareInfo.FlashMode], clOlive);
+    End;
+End;
+
+Procedure TfrmMain.chkAutoAddressClick(Sender: TObject);
+Begin
+  ApplyAutoFirmwareSettings(False);
+End;
+
+Procedure TfrmMain.edtFirmwareChange(Sender: TObject);
+Begin
+  If FLoadingConfig Then
+    Exit;
+  FFirmwareInfo := Default(TFirmwareAnalysis);
+  FFirmwareInfo.Chip := ctAuto;
+  If FLanguage = langChinese Then
+    lblFirmwareInfo.Caption := '待分析'
+  Else
+    lblFirmwareInfo.Caption := 'Analysis pending';
+  lblFirmwareInfo.Hint := '';
+  If chkAutoAddress.Checked Then
+    edtAddress.Clear;
+End;
+
+Procedure TfrmMain.edtFirmwareExit(Sender: TObject);
+Begin
+  ApplyAutoFirmwareSettings(False);
+End;
+
+Function TfrmMain.ValidateFirmware(Out ErrorMsg: String): Boolean;
+Var
+  Status: TFlashValidation;
+  Address: String;
+  Settings: TFlashSettings;
+Begin
+  Settings := GetSettings;
+  Status := ValidateFirmwareSelection(FFirmwareInfo, Settings.ChipType,
+    chkAutoAddress.Checked, edtAddress.Text, Address);
+  Result := Status = fvOK;
+  ErrorMsg := '';
+  If Result Then
+    Begin
+      edtAddress.Text := Address;
+      Exit;
+    End;
+  If FLanguage = langChinese Then
+    Case Status Of
+      fvUnreadable: ErrorMsg := '固件为空或无法读取: ' + FFirmwareInfo.ErrorText;
+      fvChipMismatch: ErrorMsg := Format('固件面向 %s，与选择的 %s 不符。',
+        [ChipTypeNames[FFirmwareInfo.Chip], ChipTypeNames[Settings.ChipType]]);
+      fvUnknownAddress: ErrorMsg := '无法可靠确定烧录地址。请取消“自动地址”，填写固件发布方指定的地址。';
+      fvInvalidAddress: ErrorMsg := '烧录地址格式无效，请填写十进制或 0x 开头的十六进制地址。';
+      fvOutOfRange: ErrorMsg := '烧录地址或文件末尾超出 32 位 Flash 地址范围。';
+    End
+  Else
+    Case Status Of
+      fvUnreadable: ErrorMsg := 'Empty or unreadable firmware: ' + FFirmwareInfo.ErrorText;
+      fvChipMismatch: ErrorMsg := Format('Firmware target %s does not match selected %s.',
+        [ChipTypeNames[FFirmwareInfo.Chip], ChipTypeNames[Settings.ChipType]]);
+      fvUnknownAddress: ErrorMsg := 'Cannot determine the flash address. Disable Auto address and use the address specified by the firmware publisher.';
+      fvInvalidAddress: ErrorMsg := 'Invalid address. Use decimal or hexadecimal with a 0x prefix.';
+      fvOutOfRange: ErrorMsg := 'The address or file end exceeds the 32-bit flash address range.';
+    End;
+End;
+
 Function TfrmMain.GetSettings: TFlashSettings;
 Var 
   PortText: string;
 Begin
-  Result.ChipType := TESPChipType(cboChip.ItemIndex);
+  If (cboChip.ItemIndex < Ord(Low(TESPChipType))) Or (cboChip.ItemIndex > Ord(High(TESPChipType))) Then
+    Result.ChipType := ctAuto
+  Else
+    Result.ChipType := TESPChipType(cboChip.ItemIndex);
   // 从显示名中提取端口名 (如 "COM4 - USB-Enhanced-SERIAL CH343" -> "COM4")
   PortText := cboPort.Text;
   If Pos(' - ', PortText) > 0 Then
@@ -830,14 +1066,47 @@ Begin
     Result.ComPort := PortText;
   Result.BaudRate := StrToIntDef(cboBaud.Text, 460800);
   Result.FirmwarePath := edtFirmware.Text;
+  Result.FirmwarePath := Trim(Result.FirmwarePath);
   Result.FlashAddress := edtAddress.Text;
-  Result.FlashMode := TFlashMode(cboFlashMode.ItemIndex);
-  Result.FlashSize := TFlashSize(cboFlashSize.ItemIndex);
-  Result.FlashFreq := TFlashFreq(cboFlashFreq.ItemIndex);
+  If (cboFlashMode.ItemIndex < Ord(Low(TFlashMode))) Or (cboFlashMode.ItemIndex > Ord(High(TFlashMode))) Then
+    Result.FlashMode := fmKeep
+  Else
+    Result.FlashMode := TFlashMode(cboFlashMode.ItemIndex);
+  If (cboFlashSize.ItemIndex < Ord(Low(TFlashSize))) Or (cboFlashSize.ItemIndex > Ord(High(TFlashSize))) Then
+    Result.FlashSize := fsKeep
+  Else
+    Result.FlashSize := TFlashSize(cboFlashSize.ItemIndex);
+  If (cboFlashFreq.ItemIndex < Ord(Low(TFlashFreq))) Or (cboFlashFreq.ItemIndex > Ord(High(TFlashFreq))) Then
+    Result.FlashFreq := ffKeep
+  Else
+    Result.FlashFreq := TFlashFreq(cboFlashFreq.ItemIndex);
   Result.EraseFlash := chkErase.Checked;
-  Result.Verify := chkVerify.Checked;
-  Result.Compress := chkCompress.Checked;
+  Result.Verify := (Not chkErase.Checked) And chkVerify.Checked;
+  Result.Compress := (Not chkErase.Checked) And chkCompress.Checked;
 End;
+
+Procedure TfrmMain.UpdateEraseModeUI;
+Var
+  EraseMode: Boolean;
+Begin
+  EraseMode := chkErase.Checked;
+
+  lblFirmware.Enabled := Not EraseMode;
+  lblAddress.Enabled := Not EraseMode;
+  edtFirmware.Enabled := Not EraseMode;
+  edtAddress.Enabled := Not EraseMode;
+  chkAutoAddress.Enabled := Not EraseMode;
+  btnBrowse.Enabled := Not EraseMode;
+  lblFlashMode.Enabled := Not EraseMode;
+  lblFlashSize.Enabled := Not EraseMode;
+  lblFlashFreq.Enabled := Not EraseMode;
+  cboFlashMode.Enabled := Not EraseMode;
+  cboFlashSize.Enabled := Not EraseMode;
+  cboFlashFreq.Enabled := Not EraseMode;
+  chkVerify.Enabled := Not EraseMode;
+  chkCompress.Enabled := Not EraseMode;
+End;
+
 
 Procedure TfrmMain.AddLog(Const Msg: String; Color: TColor);
 Var 
@@ -857,7 +1126,7 @@ Procedure TfrmMain.UpdateLastLog(Const Msg: String; Color: TColor);
 
 Var 
   TimeStr: string;
-  LineCount, LastLineIdx, LineStart, NextLineStart: Integer;
+  LineCount, LastLineIdx, LineStart: Integer;
 Begin
   LineCount := mmoLog.Lines.Count;
   If LineCount = 0 Then
@@ -1000,7 +1269,6 @@ End;
 Procedure TfrmMain.OnFlashComplete(Success: Boolean; Const Message: String);
 Begin
   UpdateUI(False);
-  FFlasher := Nil;
 
   If Success Then
     Begin
@@ -1074,6 +1342,16 @@ Begin
           edtFirmware.SetFocus;
           Exit;
         End;
+
+      ApplyAutoFirmwareSettings(True);
+
+      If Not ValidateFirmware(MsgText) Then
+        Begin
+          MessageDlg(MsgText, mtError, [mbOK], 0);
+          If Not chkAutoAddress.Checked Then
+            edtAddress.SetFocus;
+          Exit;
+        End;
     End;
 
   // Confirm
@@ -1089,15 +1367,22 @@ Begin
   Else
     Begin
       If FLanguage = langChinese Then
-        MsgText := '开始刷机？'
+        MsgText := '开始刷机？' + #13#10 + FirmwareDescription + #13#10 +
+          '实际写入地址: ' + edtAddress.Text + #13#10 +
+          'Flash: ' + cboFlashMode.Text + ' / ' + cboFlashSize.Text + ' / ' + cboFlashFreq.Text
       Else
-        MsgText := 'Start flashing?';
+        MsgText := 'Start flashing?' + #13#10 + FirmwareDescription + #13#10 +
+          'Write address: ' + edtAddress.Text + #13#10 +
+          'Flash: ' + cboFlashMode.Text + ' / ' + cboFlashSize.Text + ' / ' + cboFlashFreq.Text;
       If MessageDlg(MsgText, mtConfirmation, [mbYes, mbNo], 0) <> mrYes Then
         Exit;
     End;
 
   // Start flash
+  If Assigned(FFlasher) Then
+    FreeAndNil(FFlasher);
   Settings := GetSettings;
+  SaveConfig;
   UpdateUI(True);
 
   FFlasher := TESPFlasher.Create(Settings, edtEsptool.Text);

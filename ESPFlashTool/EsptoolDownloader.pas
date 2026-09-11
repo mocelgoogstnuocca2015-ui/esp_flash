@@ -1,15 +1,23 @@
-﻿unit EsptoolDownloader;
+unit EsptoolDownloader;
 
 interface
 
 uses
-  System.SysUtils, System.Classes, System.IOUtils, System.Zip, System.JSON,
-  System.Types, System.Net.HttpClient, System.Net.URLClient, Winapi.Windows;
+  System.Classes, System.Generics.Collections, System.IOUtils, System.JSON,
+  System.Net.HttpClient, System.Net.URLClient, System.SysUtils, System.Types,
+  System.Zip, Winapi.Windows;
 
 type
   TDownloadProgressEvent = procedure(Sender: TObject; AWorkCount, AWorkCountMax: Int64) of object;
   TDownloadLogEvent = procedure(Sender: TObject; const Msg: string) of object;
   TDownloadCompleteEvent = procedure(Sender: TObject; Success: Boolean; const EsptoolPath, ErrorMsg: string) of object;
+
+  TEsptoolReleaseAsset = record
+    TagName: string;
+    AssetName: string;
+    DownloadUrl: string;
+    Size: Int64;
+  end;
 
   TEsptoolDownloader = class(TThread)
   private
@@ -30,11 +38,15 @@ type
     procedure DoLog(const Msg: string);
     procedure DoProgress(AWorkCount, AWorkCountMax: Int64);
     procedure HttpReceiveData(const Sender: TObject; AContentLength, AReadCount: Int64; var Abort: Boolean);
-    function GetLatestReleaseUrl: string;
-    function DownloadFile(const Url, DestPath: string): Boolean;
+    function GetLatestReleaseAsset(out Asset: TEsptoolReleaseAsset): Boolean;
+    function BuildDownloadCandidates(const DownloadUrl: string): TArray<string>;
+    function DownloadFile(const Url, DestPath: string; ExpectedSize: Int64): Boolean;
     function ExtractZip(const ZipPath, DestPath: string): Boolean;
     function FindEsptoolExe(const SearchPath: string): string;
-    function ConvertToMirrorUrl(const Url: string): string;
+    function IsValidZipFile(const ZipPath: string): Boolean;
+    function GetCacheDir: string;
+    function GetCachedZipPath(const AssetName: string): string;
+    function PrepareZipForUse(const Asset: TEsptoolReleaseAsset; out ZipPath: string): Boolean;
   protected
     procedure Execute; override;
   public
@@ -54,42 +66,49 @@ implementation
 
 const
   ESPTOOL_GITHUB_API = 'https://api.github.com/repos/espressif/esptool/releases/latest';
+  GITHUB_FAST_MIRROR = 'https://ghfast.top/';
 
 function CheckEsptoolExists(const AppPath: string): string;
 var
   SearchPath, FoundPath, SubDir, TestPath: string;
   Dirs: TStringDynArray;
-  i: Integer;
+  I: Integer;
   PathParts: TArray<string>;
 begin
   Result := '';
   TestPath := IncludeTrailingPathDelimiter(AppPath) + 'esptool.exe';
-  if FileExists(TestPath) then Exit(TestPath);
-  
+  if FileExists(TestPath) then
+    Exit(TestPath);
+
   SearchPath := IncludeTrailingPathDelimiter(AppPath) + ESPTOOL_FOLDER;
   if DirectoryExists(SearchPath) then
   begin
     TestPath := IncludeTrailingPathDelimiter(SearchPath) + 'esptool.exe';
-    if FileExists(TestPath) then Exit(TestPath);
+    if FileExists(TestPath) then
+      Exit(TestPath);
+
     try
       Dirs := TDirectory.GetDirectories(SearchPath);
-      for i := 0 to High(Dirs) do
+      for I := 0 to High(Dirs) do
       begin
-        FoundPath := IncludeTrailingPathDelimiter(Dirs[i]) + 'esptool.exe';
-        if FileExists(FoundPath) then Exit(FoundPath);
+        FoundPath := IncludeTrailingPathDelimiter(Dirs[I]) + 'esptool.exe';
+        if FileExists(FoundPath) then
+          Exit(FoundPath);
       end;
-    except end;
+    except
+    end;
   end;
-  
+
   FoundPath := GetEnvironmentVariable('PATH');
   PathParts := FoundPath.Split([';']);
-  for i := 0 to High(PathParts) do
+  for I := 0 to High(PathParts) do
   begin
-    SubDir := PathParts[i];
+    SubDir := PathParts[I];
     if SubDir <> '' then
     begin
       TestPath := IncludeTrailingPathDelimiter(SubDir) + 'esptool.exe';
-      if FileExists(TestPath) then Exit(TestPath);
+      if FileExists(TestPath) then
+        Exit(TestPath);
     end;
   end;
 end;
@@ -104,16 +123,18 @@ var
   BytesRead: DWORD;
   Output, Line, Cmd: string;
   Lines, Parts: TArray<string>;
-  i: Integer;
+  I: Integer;
 begin
   Result := '';
-  if not FileExists(EsptoolPath) then Exit;
-  
+  if not FileExists(EsptoolPath) then
+    Exit;
+
   SA.nLength := SizeOf(TSecurityAttributes);
   SA.bInheritHandle := True;
   SA.lpSecurityDescriptor := nil;
-  if not CreatePipe(hReadPipe, hWritePipe, @SA, 0) then Exit;
-  
+  if not CreatePipe(hReadPipe, hWritePipe, @SA, 0) then
+    Exit;
+
   try
     SetHandleInformation(hReadPipe, HANDLE_FLAG_INHERIT, 0);
     ZeroMemory(@SI, SizeOf(TStartupInfo));
@@ -124,7 +145,7 @@ begin
     SI.hStdError := hWritePipe;
     ZeroMemory(@PI, SizeOf(TProcessInformation));
     Cmd := '"' + EsptoolPath + '" version';
-    
+
     if CreateProcess(nil, PChar(Cmd), nil, nil, True, CREATE_NO_WINDOW, nil, nil, SI, PI) then
     begin
       CloseHandle(hWritePipe);
@@ -135,28 +156,30 @@ begin
         Buffer[BytesRead] := #0;
         Output := Output + string(AnsiString(Buffer));
       end;
+
       Lines := Output.Split([#13, #10]);
-      for i := 0 to High(Lines) do
+      for I := 0 to High(Lines) do
       begin
-        Line := Lines[i];
+        Line := Lines[I];
         if Pos('esptool', LowerCase(Line)) > 0 then
         begin
           Parts := Line.Split([' ']);
-          if Length(Parts) >= 2 then Result := Parts[1];
+          if Length(Parts) >= 2 then
+            Result := Parts[1];
           Break;
         end;
       end;
+
       WaitForSingleObject(PI.hProcess, 5000);
       CloseHandle(PI.hProcess);
       CloseHandle(PI.hThread);
     end;
   finally
     CloseHandle(hReadPipe);
-    if hWritePipe <> 0 then CloseHandle(hWritePipe);
+    if hWritePipe <> 0 then
+      CloseHandle(hWritePipe);
   end;
 end;
-
-{ TEsptoolDownloader }
 
 constructor TEsptoolDownloader.Create(const AppPath: string; UseMirror: Boolean = False);
 begin
@@ -204,72 +227,86 @@ begin
   DoProgress(AReadCount, AContentLength);
 end;
 
-function TEsptoolDownloader.GetLatestReleaseUrl: string;
+function TEsptoolDownloader.GetLatestReleaseAsset(out Asset: TEsptoolReleaseAsset): Boolean;
 var
   Http: THTTPClient;
   Response: IHTTPResponse;
   JsonObj, AssetObj: TJSONObject;
   AssetsArr: TJSONArray;
-  i: Integer;
-  AssetName, DownloadUrl, TagName: string;
+  I: Integer;
+  AssetName: string;
 begin
-  Result := '';
+  Result := False;
+  Asset.TagName := '';
+  Asset.AssetName := '';
+  Asset.DownloadUrl := '';
+  Asset.Size := 0;
+
   DoLog('Getting latest version...');
-  
+
   Http := THTTPClient.Create;
   try
     Http.UserAgent := 'ESP-Flash-Tool/1.0';
     Http.ConnectionTimeout := 30000;
     Http.ResponseTimeout := 60000;
-    
+
     try
       Response := Http.Get(ESPTOOL_GITHUB_API);
-      if Response.StatusCode = 200 then
+      if Response.StatusCode <> 200 then
       begin
-        JsonObj := TJSONObject.ParseJSONValue(Response.ContentAsString) as TJSONObject;
-        if Assigned(JsonObj) then
-        try
-          TagName := JsonObj.GetValue<string>('tag_name', '');
-          DoLog('Latest: ' + TagName);
-          
-          AssetsArr := JsonObj.GetValue<TJSONArray>('assets');
-          if Assigned(AssetsArr) then
-          begin
-            for i := 0 to AssetsArr.Count - 1 do
-            begin
-              AssetObj := AssetsArr.Items[i] as TJSONObject;
-              AssetName := AssetObj.GetValue<string>('name', '');
-              if (Pos('win', LowerCase(AssetName)) > 0) and 
-                 (Pos('64', AssetName) > 0) and
-                 (Pos('.zip', LowerCase(AssetName)) > 0) then
-              begin
-                DownloadUrl := AssetObj.GetValue<string>('browser_download_url', '');
-                DoLog('Found: ' + AssetName);
-                Result := DownloadUrl;
-                Break;
-              end;
-            end;
-            
-            if Result = '' then
-              for i := 0 to AssetsArr.Count - 1 do
-              begin
-                AssetObj := AssetsArr.Items[i] as TJSONObject;
-                AssetName := AssetObj.GetValue<string>('name', '');
-                if (Pos('win', LowerCase(AssetName)) > 0) and (Pos('.zip', LowerCase(AssetName)) > 0) then
-                begin
-                  DownloadUrl := AssetObj.GetValue<string>('browser_download_url', '');
-                  DoLog('Found: ' + AssetName);
-                  Result := DownloadUrl;
-                  Break;
-                end;
-              end;
-          end;
-        finally
-          JsonObj.Free;
-        end;
-      end
-      else
         DoLog('HTTP Error: ' + IntToStr(Response.StatusCode));
+        Exit;
+      end;
+
+      JsonObj := TJSONObject.ParseJSONValue(Response.ContentAsString) as TJSONObject;
+      if not Assigned(JsonObj) then
+      begin
+        DoLog('Invalid release JSON');
+        Exit;
+      end;
+
+      try
+        Asset.TagName := JsonObj.GetValue<string>('tag_name', '');
+        DoLog('Latest: ' + Asset.TagName);
+
+        AssetsArr := JsonObj.GetValue<TJSONArray>('assets');
+        if not Assigned(AssetsArr) then
+          Exit;
+
+        for I := 0 to AssetsArr.Count - 1 do
+        begin
+          AssetObj := AssetsArr.Items[I] as TJSONObject;
+          AssetName := AssetObj.GetValue<string>('name', '');
+          if (Pos('windows', LowerCase(AssetName)) > 0) and
+             (Pos('amd64', LowerCase(AssetName)) > 0) and
+             (Pos('.zip', LowerCase(AssetName)) > 0) then
+          begin
+            Asset.AssetName := AssetName;
+            Asset.DownloadUrl := AssetObj.GetValue<string>('browser_download_url', '');
+            Asset.Size := AssetObj.GetValue<Int64>('size', 0);
+            DoLog('Found: ' + Asset.AssetName);
+            Result := Asset.DownloadUrl <> '';
+            Exit;
+          end;
+        end;
+
+        for I := 0 to AssetsArr.Count - 1 do
+        begin
+          AssetObj := AssetsArr.Items[I] as TJSONObject;
+          AssetName := AssetObj.GetValue<string>('name', '');
+          if (Pos('win', LowerCase(AssetName)) > 0) and (Pos('.zip', LowerCase(AssetName)) > 0) then
+          begin
+            Asset.AssetName := AssetName;
+            Asset.DownloadUrl := AssetObj.GetValue<string>('browser_download_url', '');
+            Asset.Size := AssetObj.GetValue<Int64>('size', 0);
+            DoLog('Found: ' + Asset.AssetName);
+            Result := Asset.DownloadUrl <> '';
+            Exit;
+          end;
+        end;
+      finally
+        JsonObj.Free;
+      end;
     except
       on E: Exception do
         DoLog('Error: ' + E.Message);
@@ -279,18 +316,22 @@ begin
   end;
 end;
 
-function TEsptoolDownloader.ConvertToMirrorUrl(const Url: string): string;
+function TEsptoolDownloader.BuildDownloadCandidates(const DownloadUrl: string): TArray<string>;
+var
+  Candidates: TList<string>;
 begin
-  // 使用 GitHub 镜像加速
-  Result := Url;
-  if FUseMirror and (Pos('https://github.com/', Url) = 1) then
-  begin
-    // 使用 kkgithub 镜像 (国内可用)
-    Result := StringReplace(Url, 'https://github.com/', 'https://kkgithub.com/', []);
+  Candidates := TList<string>.Create;
+  try
+    if FUseMirror then
+      Candidates.Add(GITHUB_FAST_MIRROR + DownloadUrl);
+    Candidates.Add(DownloadUrl);
+    Result := Candidates.ToArray;
+  finally
+    Candidates.Free;
   end;
 end;
 
-function TEsptoolDownloader.DownloadFile(const Url, DestPath: string): Boolean;
+function TEsptoolDownloader.DownloadFile(const Url, DestPath: string; ExpectedSize: Int64): Boolean;
 var
   Http: THTTPClient;
   Response: IHTTPResponse;
@@ -298,8 +339,9 @@ var
   DestDir: string;
 begin
   Result := False;
-  DoLog('Downloading...');
-  
+  DoProgress(0, 0);
+  DoLog('Downloading: ' + Url);
+
   Http := THTTPClient.Create;
   try
     Http.UserAgent := 'ESP-Flash-Tool/1.0';
@@ -308,17 +350,27 @@ begin
     Http.ConnectionTimeout := 30000;
     Http.ResponseTimeout := 300000;
     Http.OnReceiveData := HttpReceiveData;
-    
+
     try
       DestDir := ExtractFilePath(DestPath);
       if (DestDir <> '') and not DirectoryExists(DestDir) then
         ForceDirectories(DestDir);
-      
+
+      if FileExists(DestPath) then
+        System.SysUtils.DeleteFile(DestPath);
+
       FileStream := TFileStream.Create(DestPath, fmCreate);
       try
         Response := Http.Get(Url, FileStream);
         if Response.StatusCode = 200 then
         begin
+          if (ExpectedSize > 0) and (FileStream.Size <> ExpectedSize) then
+          begin
+            DoLog(Format('Downloaded size mismatch: expected %s bytes, got %s bytes',
+              [FormatFloat('#,##0', ExpectedSize), FormatFloat('#,##0', FileStream.Size)]));
+            Exit(False);
+          end;
+
           DoLog('Downloaded: ' + FormatFloat('#,##0', FileStream.Size) + ' bytes');
           Result := FileStream.Size > 0;
         end
@@ -336,6 +388,90 @@ begin
   end;
 end;
 
+function TEsptoolDownloader.IsValidZipFile(const ZipPath: string): Boolean;
+var
+  Zip: TZipFile;
+begin
+  Result := False;
+  if not FileExists(ZipPath) then
+    Exit;
+
+  Zip := TZipFile.Create;
+  try
+    Zip.Open(ZipPath, zmRead);
+    Result := Zip.FileCount > 0;
+    Zip.Close;
+  except
+    on E: Exception do
+    begin
+      DoLog('Invalid zip cache: ' + ExtractFileName(ZipPath) + ' (' + E.Message + ')');
+      Result := False;
+    end;
+  end;
+  Zip.Free;
+end;
+
+function TEsptoolDownloader.GetCacheDir: string;
+begin
+  Result := IncludeTrailingPathDelimiter(FAppPath) + 'cache';
+end;
+
+function TEsptoolDownloader.GetCachedZipPath(const AssetName: string): string;
+begin
+  Result := IncludeTrailingPathDelimiter(GetCacheDir) + AssetName;
+end;
+
+function TEsptoolDownloader.PrepareZipForUse(const Asset: TEsptoolReleaseAsset; out ZipPath: string): Boolean;
+var
+  CacheDir: string;
+  CacheZipPath: string;
+  TempZipPath: string;
+  Candidates: TArray<string>;
+  Candidate: string;
+begin
+  ZipPath := '';
+  CacheDir := GetCacheDir;
+  CacheZipPath := GetCachedZipPath(Asset.AssetName);
+  TempZipPath := CacheZipPath + '.part';
+
+  if not DirectoryExists(CacheDir) then
+    ForceDirectories(CacheDir);
+
+  if FileExists(CacheZipPath) then
+  begin
+    if ((Asset.Size <= 0) or (TFile.GetSize(CacheZipPath) = Asset.Size)) and IsValidZipFile(CacheZipPath) then
+    begin
+      DoLog('Using cached package: ' + ExtractFileName(CacheZipPath));
+      ZipPath := CacheZipPath;
+      Exit(True);
+    end;
+
+    DoLog('Deleting stale cache: ' + ExtractFileName(CacheZipPath));
+    System.SysUtils.DeleteFile(CacheZipPath);
+  end;
+
+  if FileExists(TempZipPath) then
+    System.SysUtils.DeleteFile(TempZipPath);
+
+  Candidates := BuildDownloadCandidates(Asset.DownloadUrl);
+  for Candidate in Candidates do
+  begin
+    if DownloadFile(Candidate, TempZipPath, Asset.Size) and IsValidZipFile(TempZipPath) then
+    begin
+      if FileExists(CacheZipPath) then
+        System.SysUtils.DeleteFile(CacheZipPath);
+      TFile.Move(TempZipPath, CacheZipPath);
+      ZipPath := CacheZipPath;
+      Exit(True);
+    end;
+
+    if FileExists(TempZipPath) then
+      System.SysUtils.DeleteFile(TempZipPath);
+  end;
+
+  Result := False;
+end;
+
 function TEsptoolDownloader.ExtractZip(const ZipPath, DestPath: string): Boolean;
 var
   Zip: TZipFile;
@@ -345,6 +481,7 @@ begin
   try
     if not DirectoryExists(DestPath) then
       ForceDirectories(DestPath);
+
     Zip := TZipFile.Create;
     try
       Zip.Open(ZipPath, zmRead);
@@ -365,90 +502,106 @@ function TEsptoolDownloader.FindEsptoolExe(const SearchPath: string): string;
 var
   Dirs: TStringDynArray;
   SubPath, TestPath: string;
-  i: Integer;
+  I: Integer;
 begin
   Result := '';
   TestPath := IncludeTrailingPathDelimiter(SearchPath) + 'esptool.exe';
-  if FileExists(TestPath) then Exit(TestPath);
+  if FileExists(TestPath) then
+    Exit(TestPath);
+
   try
     Dirs := TDirectory.GetDirectories(SearchPath);
-    for i := 0 to High(Dirs) do
+    for I := 0 to High(Dirs) do
     begin
-      SubPath := Dirs[i];
+      SubPath := Dirs[I];
       TestPath := IncludeTrailingPathDelimiter(SubPath) + 'esptool.exe';
-      if FileExists(TestPath) then Exit(TestPath);
+      if FileExists(TestPath) then
+        Exit(TestPath);
       Result := FindEsptoolExe(SubPath);
-      if Result <> '' then Exit;
+      if Result <> '' then
+        Exit;
     end;
-  except end;
+  except
+  end;
 end;
 
 procedure TEsptoolDownloader.Execute;
 var
-  DownloadUrl, ActualUrl, ZipPath, ExtractPath, Version: string;
+  Asset: TEsptoolReleaseAsset;
+  ZipPath: string;
+  ExtractPath: string;
+  TempExtractPath: string;
+  BackupExtractPath: string;
+  Version: string;
 begin
   FSuccess := False;
   FEsptoolPath := '';
   FErrorMsg := '';
-  
+
   try
     DoLog('========================================');
     DoLog('Starting esptool download');
     if FUseMirror then
-      DoLog('Using mirror for faster download...');
+      DoLog('Mirror acceleration enabled: ghfast.top -> GitHub fallback');
     DoLog('========================================');
-    
-    DownloadUrl := GetLatestReleaseUrl;
-    if DownloadUrl = '' then
+
+    if not GetLatestReleaseAsset(Asset) then
     begin
       FErrorMsg := 'Cannot get download URL';
       DoLog(FErrorMsg);
       Synchronize(SyncComplete);
       Exit;
     end;
-    
-    // 转换为镜像地址（如果启用）
-    ActualUrl := ConvertToMirrorUrl(DownloadUrl);
-    if ActualUrl <> DownloadUrl then
-      DoLog('Mirror: ' + ActualUrl);
-    
-    ZipPath := IncludeTrailingPathDelimiter(FAppPath) + 'esptool_download.zip';
-    if not DownloadFile(ActualUrl, ZipPath) then
+
+    if not PrepareZipForUse(Asset, ZipPath) then
     begin
       FErrorMsg := 'Download failed';
       DoLog(FErrorMsg);
       Synchronize(SyncComplete);
       Exit;
     end;
-    
+
     ExtractPath := IncludeTrailingPathDelimiter(FAppPath) + ESPTOOL_FOLDER;
-    if DirectoryExists(ExtractPath) then
-      TDirectory.Delete(ExtractPath, True);
-    
-    if not ExtractZip(ZipPath, ExtractPath) then
+    TempExtractPath := ExtractPath + '.new';
+    BackupExtractPath := ExtractPath + '.bak';
+
+    if DirectoryExists(TempExtractPath) then
+      TDirectory.Delete(TempExtractPath, True);
+
+    if not ExtractZip(ZipPath, TempExtractPath) then
     begin
       FErrorMsg := 'Extract failed';
       DoLog(FErrorMsg);
-      System.SysUtils.DeleteFile(ZipPath);
+      if DirectoryExists(TempExtractPath) then
+        TDirectory.Delete(TempExtractPath, True);
       Synchronize(SyncComplete);
       Exit;
     end;
-    System.SysUtils.DeleteFile(ZipPath);
-    
-    FEsptoolPath := FindEsptoolExe(ExtractPath);
+
+    FEsptoolPath := FindEsptoolExe(TempExtractPath);
     if FEsptoolPath = '' then
     begin
       FErrorMsg := 'esptool.exe not found';
       DoLog(FErrorMsg);
+      TDirectory.Delete(TempExtractPath, True);
       Synchronize(SyncComplete);
       Exit;
     end;
-    
+
+    if DirectoryExists(BackupExtractPath) then
+      TDirectory.Delete(BackupExtractPath, True);
+    if DirectoryExists(ExtractPath) then
+      TDirectory.Move(ExtractPath, BackupExtractPath);
+    TDirectory.Move(TempExtractPath, ExtractPath);
+    if DirectoryExists(BackupExtractPath) then
+      TDirectory.Delete(BackupExtractPath, True);
+
+    FEsptoolPath := FindEsptoolExe(ExtractPath);
     DoLog('Path: ' + FEsptoolPath);
     Version := GetEsptoolVersion(FEsptoolPath);
     if Version <> '' then
       DoLog('Version: ' + Version);
-    
+
     FSuccess := True;
     DoLog('========================================');
     DoLog('esptool installed!');

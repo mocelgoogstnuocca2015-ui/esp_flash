@@ -10,6 +10,7 @@
         <FrameworkType>VCL</FrameworkType>
         <ProjectVersion>20.3</ProjectVersion>
         <Platform Condition="'$(Platform)'==''">Win32</Platform>
+        <Icon_MainIcon>assets\app_icon.ico</Icon_MainIcon>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Config)'=='Base' or '$(Base)'!=''">
         <Base>true</Base>
@@ -99,8 +100,16 @@
             <Form>frmMain</Form>
         </DCCReference>
         <DCCReference Include="ESPFlasher.pas"/>
+        <DCCReference Include="FirmwareAnalyzer.pas"/>
         <DCCReference Include="SerialPortUtils.pas"/>
         <DCCReference Include="EsptoolDownloader.pas"/>
+        <DCCReference Include="SerialDebugger.pas"/>
+        <DCCReference Include="SerialWorkbench.pas"/>
+        <DCCReference Include="AnsiLog.pas"/>
+        <DCCReference Include="ModbusCRC.pas"/>
+        <DCCReference Include="SerialDebugFrame.pas">
+            <Form>frameSerialDebug</Form>
+        </DCCReference>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

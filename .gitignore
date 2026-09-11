@@ -68,3 +68,23 @@ test_output.pas
 
 # 固件二进制文件（体积大，不入库）
 *.bin
+
+# 串口原始录制、分析报告与本地发布包
+serial_capture/
+serial_capture_analysis.txt
+dist/
+
+# 外部工具下载缓存与图标生成中间文件
+esptool_download.zip
+ESPFlashTool/assets/app_icon_source.png
+ESPFlashTool/assets/icon_prompt_gpt_image_2.txt
+ESPFlashTool/assets/icon_preview/*
+!ESPFlashTool/assets/icon_preview/app_icon_128.png
+
+# 本机凭据与环境文件
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12

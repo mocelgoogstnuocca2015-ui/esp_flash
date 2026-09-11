@@ -157,6 +157,8 @@ object frmMain: TfrmMain
             Width = 300
             Height = 25
             TabOrder = 0
+            OnChange = edtFirmwareChange
+            OnExit = edtFirmwareExit
           end
           object edtAddress: TEdit
             Left = 90
@@ -165,6 +167,27 @@ object frmMain: TfrmMain
             Height = 25
             TabOrder = 1
             Text = '0x0'
+          end
+          object chkAutoAddress: TCheckBox
+            Left = 250
+            Top = 60
+            Width = 190
+            Height = 20
+            Caption = 'Auto address'
+            Checked = True
+            State = cbChecked
+            TabOrder = 2
+            OnClick = chkAutoAddressClick
+          end
+          object lblFirmwareInfo: TLabel
+            Left = 16
+            Top = 94
+            Width = 424
+            Height = 24
+            AutoSize = False
+            Caption = 'No firmware selected'
+            EllipsisPosition = epEndEllipsis
+            ShowHint = True
           end
         end
         object gbFlashSettings: TGroupBox
